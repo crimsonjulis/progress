@@ -1,0 +1,674 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Protocol v11.0 (Fixed Math)</title>
+    <style>
+        :root {
+            --bg: #0d1117;
+            --panel: #161b22;
+            --border: #30363d;
+            --text-main: #c9d1d9;
+            --text-muted: #8b949e;
+            --accent: #238636; 
+            --accent-glow: #2ea043;
+            --task-color: #d29922; 
+            --freeze-color: #1f6feb;
+            --weekend-tint: #15181e;
+            --weekend-text: #ff6b6b;
+            --font-stack: 'JetBrains Mono', 'Segoe UI', monospace;
+        }
+
+        body {
+            font-family: var(--font-stack);
+            background-color: var(--bg);
+            color: var(--text-main);
+            margin: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            min-height: 100vh;
+        }
+
+        /* --- Layout --- */
+        .app-container { width: 100%; max-width: 850px; padding: 20px; }
+        
+        header {
+            display: grid; grid-template-columns: 1fr auto 1fr; align-items: center;
+            margin-bottom: 25px; padding-bottom: 20px; border-bottom: 1px solid var(--border);
+        }
+        
+        .header-stats { display: flex; gap: 20px; }
+        .stat-badge { text-align: center; }
+        .stat-val { font-size: 1.2rem; font-weight: bold; color: var(--accent-glow); display: block; }
+        .stat-label { font-size: 0.7rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 1px; }
+
+        /* Timer */
+        .timer-wrapper { display: flex; align-items: center; gap: 8px; }
+        .timer-widget {
+            background: var(--panel); border: 1px solid var(--border); padding: 8px 15px; border-radius: 6px;
+            text-align: center; cursor: pointer; transition: all 0.2s; user-select: none; min-width: 100px;
+        }
+        .timer-widget:hover { border-color: var(--text-muted); }
+        .timer-widget.active { border-color: var(--accent); background: #0e4429; }
+        .time-display { font-size: 1.5rem; font-weight: bold; font-variant-numeric: tabular-nums; }
+        .timer-label { font-size: 0.7rem; color: var(--text-muted); }
+        
+        .reset-timer-btn {
+            background: none; border: 1px solid var(--border); color: var(--text-muted);
+            width: 32px; height: 32px; border-radius: 50%; cursor: pointer; display: flex; align-items: center; justify-content: center;
+        }
+        .reset-timer-btn:hover { color: var(--text-main); border-color: var(--text-main); }
+
+        /* Controls */
+        .controls {
+            display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;
+            background: var(--panel); padding: 10px; border-radius: 8px; border: 1px solid var(--border);
+        }
+        .btn {
+            background: var(--bg); border: 1px solid var(--border); color: var(--text-main);
+            padding: 6px 12px; border-radius: 4px; cursor: pointer; font-family: inherit; font-size: 0.9rem;
+            display: flex; align-items: center; gap: 6px;
+        }
+        .btn:hover { border-color: var(--text-muted); }
+        .btn-icon { width: 32px; height: 32px; justify-content: center; padding: 0; font-size: 1.2rem; }
+        
+        input[type="month"] {
+            background: var(--bg); border: 1px solid var(--border); color: var(--text-main);
+            padding: 5px; border-radius: 4px; font-family: inherit; font-weight: bold; outline: none;
+            color-scheme: dark;
+        }
+
+        /* Calendar Grid */
+        .calendar-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; }
+        .grid-header { text-align: center; font-size: 0.8rem; color: var(--text-muted); padding-bottom: 10px; font-weight: bold; }
+        .weekend-label { color: var(--weekend-text); }
+
+        .day-cell {
+            background-color: var(--panel); border: 1px solid var(--border); aspect-ratio: 1 / 1;
+            border-radius: 6px; cursor: pointer; position: relative; transition: transform 0.1s;
+            display: flex; flex-direction: column; justify-content: space-between; padding: 6px;
+            overflow: hidden;
+        }
+        .day-cell:hover { transform: scale(1.05); z-index: 10; border-color: var(--text-main); }
+        .day-cell.weekend { background-color: var(--weekend-tint); border-style: dashed; border-width: 1px; border-color: #262c36; }
+        .day-cell.today { border: 2px solid white !important; }
+        .day-cell.frozen { background: rgba(31, 111, 235, 0.15); border-color: var(--freeze-color); }
+
+        /* Indicators */
+        .indicators { display: flex; gap: 4px; position: absolute; top: 4px; right: 4px; }
+        .ind-dot { width: 6px; height: 6px; border-radius: 50%; }
+        .ind-task { background-color: var(--task-color); }
+        .ind-journal { background-color: #a371f7; }
+
+        .progress-dots { display: flex; gap: 2px; flex-wrap: wrap; align-content: flex-end; height: 100%; padding-top: 14px;}
+        .mini-dot { width: 4px; height: 4px; background: var(--accent); border-radius: 50%; opacity: 0.5; }
+        .mini-dot.filled { opacity: 1; box-shadow: 0 0 2px var(--accent); }
+
+        /* Heatmap Levels - FORCED PRIORITY */
+        .day-cell.level-1 { border-color: #0e4429 !important; background: linear-gradient(135deg, var(--panel), #0e4429) !important; }
+        .day-cell.level-2 { border-color: #006d32 !important; background: linear-gradient(135deg, var(--panel), #006d32) !important; }
+        .day-cell.level-3 { border-color: #26a641 !important; background: linear-gradient(135deg, var(--panel), #26a641) !important; }
+        .day-cell.level-4 { background: #39d353 !important; color: #000 !important; border-color: #39d353 !important; box-shadow: 0 0 10px rgba(57, 211, 83, 0.3); }
+        .level-4 .date-num { color: #000; opacity: 1; }
+        .date-num { font-size: 0.9rem; font-weight: bold; opacity: 0.7; }
+
+        /* --- Modals --- */
+        .modal-overlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.85); display: none; justify-content: center; align-items: center; z-index: 100;
+            backdrop-filter: blur(2px);
+        }
+        .modal-overlay.active { display: flex; }
+
+        .modal-content {
+            background: #161b22; border: 1px solid var(--border); width: 95%; max-width: 500px;
+            max-height: 90vh; overflow-y: auto; padding: 25px; border-radius: 12px;
+            box-shadow: 0 20px 50px rgba(0,0,0,0.6);
+        }
+        
+        .modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; border-bottom: 1px solid var(--border); padding-bottom: 15px; }
+        .section-header { font-size: 0.75rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 1px; margin: 20px 0 10px; display: flex; justify-content: space-between; align-items: center; }
+        
+        .todo-list { list-style: none; padding: 0; margin: 0; }
+        .todo-item {
+            display: flex; align-items: center; padding: 10px; border-radius: 6px;
+            margin-bottom: 6px; background: var(--bg); border: 1px solid transparent; transition: all 0.2s;
+        }
+        .todo-item:hover { border-color: var(--border); }
+        .checkbox {
+            min-width: 20px; height: 20px; border: 2px solid var(--text-muted); border-radius: 6px;
+            margin-right: 12px; display: flex; align-items: center; justify-content: center; cursor: pointer;
+        }
+        .todo-item.checked .checkbox { background: var(--accent); border-color: var(--accent); }
+        .todo-item.checked .checkbox::after { content: '✓'; color: white; font-size: 14px; }
+        .task-item .checkbox { border-color: var(--task-color); }
+        .task-item.checked .checkbox { background: var(--task-color); border-color: var(--task-color); }
+
+        .journal-area {
+            width: 100%; height: 120px; background: var(--bg); border: 1px solid var(--border);
+            color: var(--text-main); padding: 10px; border-radius: 6px; font-family: inherit; resize: vertical; margin-top: 5px;
+        }
+        .journal-area:focus { outline: 1px solid var(--accent); }
+
+        /* Chart */
+        .chart-container { width: 100%; height: 200px; margin-top: 20px; background: var(--bg); border-radius: 6px; padding: 10px; position: relative; border: 1px solid var(--border); }
+        svg { width: 100%; height: 100%; overflow: visible; }
+        .chart-line { fill: none; stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; }
+        .chart-grid { stroke: var(--border); stroke-width: 1; stroke-dasharray: 4; }
+        
+        .freeze-btn { background: #1f6feb22; border: 1px solid var(--freeze-color); color: var(--freeze-color); width: 100%; margin-top: 15px; padding: 10px; cursor: pointer; border-radius: 6px; }
+        .freeze-btn:hover { background: var(--freeze-color); color: white; }
+
+    </style>
+</head>
+<body>
+
+<div class="app-container">
+    <header>
+        <div class="header-stats">
+            <div class="stat-badge">
+                <span class="stat-val" id="streak-val">0</span>
+                <span class="stat-label">Streak</span>
+            </div>
+            <div class="stat-badge">
+                <span class="stat-val" id="xp-val">0</span>
+                <span class="stat-label">XP Points</span>
+            </div>
+        </div>
+
+        <div class="timer-wrapper">
+            <div class="timer-widget" id="focus-timer" onclick="toggleTimer()">
+                <div class="time-display" id="time-display">25:00</div>
+                <div class="timer-label">FOCUS MODE</div>
+            </div>
+            <button class="reset-timer-btn" onclick="resetTimer()" title="Reset Timer">↻</button>
+        </div>
+
+        <div class="header-stats" style="justify-content: flex-end;">
+             <div class="stat-badge">
+                <span class="stat-val" id="efficiency-val">0%</span>
+                <span class="stat-label">Efficiency</span>
+            </div>
+        </div>
+    </header>
+
+    <div class="controls">
+        <button class="btn btn-icon" onclick="changeMonth(-1)">&#8249;</button>
+        <input type="month" id="month-picker" onchange="jumpToDate(this.value)">
+        <button class="btn btn-icon" onclick="changeMonth(1)">&#8250;</button>
+        
+        <div style="flex-grow:1"></div>
+        
+        <button class="btn" onclick="openAnalytics()">
+            <span>Analysis</span>
+        </button>
+        <button class="btn" onclick="openTools()" style="margin-left: 10px;">
+            <span>Menu</span>
+        </button>
+    </div>
+
+    <div class="calendar-grid" id="grid"></div>
+</div>
+
+<div class="modal-overlay" id="day-modal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <span id="modal-date" style="font-weight:bold; font-size:1.2rem;">Date</span>
+            <button onclick="closeModal('day-modal')" style="background:none; border:none; color:white; font-size:1.5rem; cursor:pointer;">×</button>
+        </div>
+
+        <div class="section-header">Protocol</div>
+        <ul id="habit-list" class="todo-list"></ul>
+
+        <div class="section-header">Missions (One-off Tasks)</div>
+        <ul id="task-list" class="todo-list"></ul>
+        <div style="display:flex; gap:10px; margin-top:10px;">
+            <input type="text" id="new-task-input" class="journal-area" style="height:38px; margin:0;" placeholder="Add mission..." onkeypress="handleEnter(event)">
+            <button class="btn" onclick="addNewTask()">+</button>
+        </div>
+
+        <div class="section-header">Captain's Log</div>
+        <textarea id="journal-input" class="journal-area" placeholder="Why did you fail/succeed today? Debug your life..." onblur="saveJournal()"></textarea>
+
+        <div id="freeze-section"></div>
+    </div>
+</div>
+
+<div class="modal-overlay" id="analytics-modal">
+    <div class="modal-content" style="max-width: 600px;">
+        <div class="modal-header">
+            <span style="font-weight:bold;">Performance Analytics</span>
+            <button onclick="closeModal('analytics-modal')" style="background:none; border:none; color:white; cursor:pointer;">×</button>
+        </div>
+        <div class="section-header">30-Day Efficiency Trend</div>
+        <div class="chart-container" id="chart-container"></div>
+        <div style="text-align:center; margin-top:10px; font-size:0.8rem; color:var(--text-muted);">
+            Graph shows percentage of daily tasks completed over the last 30 days.
+        </div>
+    </div>
+</div>
+
+<div class="modal-overlay" id="tools-modal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <span style="font-weight:bold;">System Menu</span>
+            <button onclick="closeModal('tools-modal')" style="background:none; border:none; color:white; cursor:pointer;">×</button>
+        </div>
+        
+        <div class="section-header">Inventory</div>
+        <div style="background:var(--bg); padding:10px; border-radius:6px; border:1px solid var(--border); display:flex; justify-content:space-between; align-items:center;">
+            <span>❄️ Streak Freezes: <strong id="freeze-count">0</strong></span>
+            <button class="btn" onclick="buyFreeze()">Buy (500 XP)</button>
+        </div>
+
+        <div class="section-header">Configuration</div>
+        <button class="btn" style="width:100%; margin-bottom:10px;" onclick="editHabits()">Edit / Reorder Habits</button>
+        
+        <div class="section-header">Data Management</div>
+        <button class="btn" style="width:100%; margin-bottom:10px;" onclick="exportCSV()">Download as CSV (Excel)</button>
+        <button class="btn" style="width:100%; margin-bottom:10px;" onclick="downloadJSON()">Backup Data (JSON)</button>
+        <button class="btn" style="width:100%;" onclick="document.getElementById('file-input').click()">Restore Data</button>
+        <input type="file" id="file-input" style="display:none" onchange="uploadData(this)">
+    </div>
+</div>
+
+<script>
+    const STORAGE_KEY = 'protocol_v11_data';
+    
+    let state = JSON.parse(localStorage.getItem(STORAGE_KEY)) || {
+        habits: ["DSA Practice", "Deep Work (2h)", "Sleep Schedule", "No Junk"],
+        history: {}, 
+        tasks: {},   
+        xp: 0,
+        freezes: 0
+    };
+
+    (function migrate() {
+        let changed = false;
+        Object.keys(state.history).forEach(date => {
+            if (Array.isArray(state.history[date])) {
+                state.history[date] = { habits: state.history[date], journal: "", frozen: false };
+                changed = true;
+            }
+        });
+        if (!state.xp) state.xp = 0;
+        if (!state.freezes) state.freezes = 0;
+        if (changed) save();
+    })();
+
+    let viewDate = new Date();
+    let currentSelection = null;
+    let timerInterval = null;
+    let timeLeft = 25 * 60;
+    let timerRunning = false;
+
+    function init() {
+        syncPicker();
+        renderCalendar();
+        updateStats();
+    }
+
+    // --- Calendar Engine ---
+    function renderCalendar() {
+        const grid = document.getElementById('grid');
+        grid.innerHTML = '';
+        const year = viewDate.getFullYear();
+        const month = viewDate.getMonth();
+        
+        ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].forEach((d,i) => {
+            const h = document.createElement('div');
+            h.className = `grid-header ${i>=5?'weekend-label':''}`;
+            h.innerText = d;
+            grid.appendChild(h);
+        });
+
+        const firstDay = new Date(year, month, 1);
+        let startIdx = firstDay.getDay() - 1; 
+        if (startIdx === -1) startIdx = 6;
+        for(let i=0; i<startIdx; i++) grid.appendChild(document.createElement('div'));
+
+        const daysInMonth = new Date(year, month + 1, 0).getDate();
+        const todayStr = new Date().toLocaleDateString('en-CA');
+
+        for(let d=1; d<=daysInMonth; d++) {
+            const dateObj = new Date(year, month, d);
+            const dateStr = dateObj.toLocaleDateString('en-CA');
+            const dayOfWeek = dateObj.getDay();
+            const isWeekend = (dayOfWeek===0 || dayOfWeek===6);
+
+            const dayData = state.history[dateStr] || { habits: [], journal: "", frozen: false };
+            const dayTasks = state.tasks[dateStr] || [];
+            
+            const habitsDone = (dayData.habits || []).filter(Boolean).length;
+            const tasksDone = dayTasks.filter(t=>t.done).length;
+            const totalItems = state.habits.length + dayTasks.length;
+            const totalDone = habitsDone + tasksDone;
+            const pct = totalItems===0 ? 0 : totalDone/totalItems;
+
+            const cell = document.createElement('div');
+            cell.className = `day-cell ${isWeekend?'weekend':''} ${dateStr===todayStr?'today':''} ${dayData.frozen?'frozen':''}`;
+            
+            if(totalDone > 0) {
+                if(pct===1) cell.classList.add('level-4');
+                else if(pct>=0.75) cell.classList.add('level-3');
+                else if(pct>=0.5) cell.classList.add('level-2');
+                else cell.classList.add('level-1');
+            }
+
+            let indHtml = `<div class="indicators">`;
+            if(dayTasks.some(t=>!t.done)) indHtml += `<div class="ind-dot ind-task"></div>`;
+            if(dayData.journal) indHtml += `<div class="ind-dot ind-journal"></div>`;
+            indHtml += `</div>`;
+
+            let dotsHtml = `<div class="progress-dots">`;
+            const dotLimit = 8;
+            for(let i=0; i<Math.min(totalDone, dotLimit); i++) dotsHtml += `<div class="mini-dot filled"></div>`;
+            dotsHtml += `</div>`;
+
+            cell.innerHTML = `${indHtml}<span class="date-num">${d}</span>${dotsHtml}`;
+            cell.onclick = () => openDayModal(dateStr);
+            grid.appendChild(cell);
+        }
+    }
+
+    // --- Modal Logic ---
+    function openDayModal(dateStr) {
+        currentSelection = dateStr;
+        document.getElementById('day-modal').classList.add('active');
+        
+        const d = new Date(dateStr);
+        document.getElementById('modal-date').innerText = d.toLocaleDateString('en-US', {weekday:'short', month:'long', day:'numeric'});
+
+        if(!state.history[dateStr]) state.history[dateStr] = { habits: new Array(state.habits.length).fill(false), journal: "", frozen: false };
+        if(state.history[dateStr].habits.length !== state.habits.length) {
+            const old = state.history[dateStr].habits;
+            state.history[dateStr].habits = new Array(state.habits.length).fill(false);
+            for(let i=0; i<Math.min(old.length, state.habits.length); i++) state.history[dateStr].habits[i] = old[i];
+        }
+
+        renderLists();
+        document.getElementById('journal-input').value = state.history[dateStr].journal || "";
+        renderFreezeSection();
+    }
+
+    function renderLists() {
+        const hList = document.getElementById('habit-list');
+        hList.innerHTML = '';
+        state.habits.forEach((h, i) => {
+            const done = state.history[currentSelection].habits[i];
+            hList.innerHTML += `
+                <li class="todo-item ${done?'checked':''}" onclick="toggleHabit(${i})">
+                    <div class="checkbox"></div><span>${h}</span>
+                </li>`;
+        });
+
+        const tList = document.getElementById('task-list');
+        tList.innerHTML = '';
+        (state.tasks[currentSelection] || []).forEach((t, i) => {
+            tList.innerHTML += `
+                <li class="todo-item task-item ${t.done?'checked':''}">
+                    <div class="checkbox" onclick="toggleTask(${i})"></div>
+                    <span style="flex-grow:1">${t.text}</span>
+                    <button style="background:none; border:none; color:#da3633; cursor:pointer;" onclick="deleteTask(${i})">×</button>
+                </li>`;
+        });
+    }
+
+    function saveJournal() {
+        const txt = document.getElementById('journal-input').value;
+        state.history[currentSelection].journal = txt;
+        save();
+        renderCalendar();
+    }
+
+    // --- Gamification ---
+    function renderFreezeSection() {
+        const div = document.getElementById('freeze-section');
+        div.innerHTML = '';
+        const data = state.history[currentSelection];
+        const isPast = new Date(currentSelection) < new Date(new Date().toDateString());
+        const isComplete = (data.habits.every(Boolean));
+        
+        if (isPast && !isComplete && !data.frozen) {
+            div.innerHTML = `<button class="freeze-btn" onclick="applyFreeze()">❄️ Apply Streak Freeze (Own: ${state.freezes})</button>`;
+        } else if (data.frozen) {
+            div.innerHTML = `<div style="text-align:center; color:var(--freeze-color); margin-top:10px;">❄️ Day Frozen (Streak Protected)</div>`;
+        }
+    }
+
+    function buyFreeze() {
+        if (state.xp >= 500) {
+            state.xp -= 500;
+            state.freezes++;
+            save();
+            renderCalendar();
+            document.getElementById('freeze-count').innerText = state.freezes;
+        } else {
+            alert("Not enough XP! Complete habits to earn points.");
+        }
+    }
+
+    function applyFreeze() {
+        if (state.freezes > 0) {
+            state.freezes--;
+            state.history[currentSelection].frozen = true;
+            save();
+            renderFreezeSection();
+            renderCalendar();
+            updateStats();
+        } else {
+            alert("No Freezes left! Buy more in Menu.");
+        }
+    }
+
+    // --- Logic Actions ---
+    function toggleHabit(idx) {
+        const arr = state.history[currentSelection].habits;
+        arr[idx] = !arr[idx];
+        if(arr[idx]) state.xp += 10; else state.xp -= 10;
+        save(); renderLists(); renderCalendar();
+    }
+    function toggleTask(idx) {
+        const t = state.tasks[currentSelection][idx];
+        t.done = !t.done;
+        if(t.done) state.xp += 5; else state.xp -= 5;
+        save(); renderLists(); renderCalendar();
+    }
+    function addNewTask() {
+        const txt = document.getElementById('new-task-input').value.trim();
+        if(!txt) return;
+        if(!state.tasks[currentSelection]) state.tasks[currentSelection] = [];
+        state.tasks[currentSelection].push({text:txt, done:false});
+        document.getElementById('new-task-input').value = '';
+        save(); renderLists(); renderCalendar();
+    }
+    function deleteTask(idx) {
+        state.tasks[currentSelection].splice(idx,1);
+        save(); renderLists(); renderCalendar();
+    }
+
+    // --- Stats (ADAPTIVE START DATE LOGIC FIXED) ---
+    function updateStats() {
+        const todayStr = new Date().toLocaleDateString('en-CA');
+        
+        // Streak Logic
+        let streak = 0;
+        const today = new Date();
+        for(let i=0; i<365; i++) {
+            const d = new Date(); d.setDate(today.getDate()-i);
+            const dStr = d.toLocaleDateString('en-CA');
+            const entry = state.history[dStr];
+            const isActive = (entry && (entry.habits.includes(true) || entry.frozen));
+            if(i===0 && !isActive) continue;
+            if(isActive) streak++; else if(i>0) break;
+        }
+        document.getElementById('streak-val').innerText = streak;
+        document.getElementById('xp-val').innerText = state.xp;
+        
+        // Efficiency Logic: Start from first active day of this month
+        const y = viewDate.getFullYear();
+        const m = viewDate.getMonth();
+        const daysInMonth = new Date(y, m+1, 0).getDate();
+        
+        // Find Start Day
+        let startDay = 1;
+        const activeDays = Object.keys(state.history).filter(dateStr => {
+            const d = new Date(dateStr);
+            return d.getFullYear() === y && d.getMonth() === m && 
+                   (state.history[dateStr].habits.some(h=>h) || state.history[dateStr].frozen);
+        }).map(dateStr => new Date(dateStr).getDate());
+
+        if (activeDays.length > 0) {
+            startDay = Math.min(...activeDays);
+        } else if (y === new Date().getFullYear() && m === new Date().getMonth()) {
+            startDay = new Date().getDate(); // Start from today if no history yet
+        }
+
+        let possible=0, done=0;
+        
+        for(let d=startDay; d<=daysInMonth; d++) {
+            const dateStr = new Date(y, m, d).toLocaleDateString('en-CA');
+            if(dateStr > todayStr) break;
+            
+            const h = state.history[dateStr] || {habits:[]};
+            const t = state.tasks[dateStr] || [];
+            possible += state.habits.length + t.length;
+            done += (h.habits||[]).filter(Boolean).length + t.filter(x=>x.done).length;
+        }
+        const pct = possible===0 ? 0 : Math.round((done/possible)*100);
+        document.getElementById('efficiency-val').innerText = `${pct}%`;
+    }
+
+    function openAnalytics() { document.getElementById('analytics-modal').classList.add('active'); renderChart(); }
+
+    function renderChart() {
+        const container = document.getElementById('chart-container');
+        const days = 30;
+        const dataPoints = [];
+        const today = new Date();
+        
+        for(let i=days-1; i>=0; i--) {
+            const d = new Date(); d.setDate(today.getDate() - i);
+            const dStr = d.toLocaleDateString('en-CA');
+            const h = state.history[dStr] || {habits:[]};
+            const t = state.tasks[dStr] || [];
+            
+            const total = state.habits.length + t.length;
+            const done = (h.habits||[]).filter(Boolean).length + t.filter(x=>x.done).length;
+            dataPoints.push(total===0 ? 0 : (done/total)*100);
+        }
+
+        const width = container.clientWidth;
+        const height = container.clientHeight;
+        const step = width / (days - 1);
+        
+        let pathD = `M 0 ${height - (dataPoints[0]/100 * height)}`;
+        dataPoints.forEach((val, i) => {
+            const x = i * step;
+            const y = height - (val/100 * height);
+            pathD += ` L ${x} ${y}`;
+        });
+
+        container.innerHTML = `
+            <svg>
+                <line x1="0" y1="${height/2}" x2="${width}" y2="${height/2}" class="chart-grid" />
+                <line x1="0" y1="${height/4}" x2="${width}" y2="${height/4}" class="chart-grid" />
+                <path d="${pathD}" class="chart-line" />
+            </svg>
+        `;
+    }
+
+    // --- Timer ---
+    function toggleTimer() {
+        const el = document.getElementById('focus-timer');
+        if(timerRunning) {
+            clearInterval(timerInterval);
+            timerRunning = false;
+            el.classList.remove('active');
+            document.title = "Protocol v11.0";
+        } else {
+            timerRunning = true;
+            el.classList.add('active');
+            timerInterval = setInterval(() => {
+                timeLeft--;
+                updateTimerDisplay();
+                if(timeLeft <= 0) {
+                    clearInterval(timerInterval);
+                    timerRunning = false;
+                    alert("Focus Session Complete!");
+                    timeLeft = 25*60;
+                    updateTimerDisplay();
+                }
+            }, 1000);
+        }
+    }
+
+    function resetTimer() {
+        clearInterval(timerInterval);
+        timerRunning = false;
+        timeLeft = 25 * 60;
+        document.getElementById('focus-timer').classList.remove('active');
+        updateTimerDisplay();
+        document.title = "Protocol v11.0";
+    }
+
+    function updateTimerDisplay() {
+        const m = Math.floor(timeLeft / 60).toString().padStart(2,'0');
+        const s = (timeLeft % 60).toString().padStart(2,'0');
+        document.getElementById('time-display').innerText = `${m}:${s}`;
+        if(timerRunning) document.title = `${m}:${s} - Focus`;
+    }
+
+    // --- Helpers ---
+    function exportCSV() {
+        let csv = "Date,Habits Completed,Tasks Completed,Frozen,Journal\n";
+        const dates = Object.keys(state.history).sort();
+        dates.forEach(d => {
+            const h = state.history[d];
+            const t = state.tasks[d] || [];
+            const hCount = (h.habits||[]).filter(Boolean).length;
+            const tCount = t.filter(x=>x.done).length;
+            const journalClean = (h.journal||"").replace(/,/g, " ");
+            csv += `${d},${hCount},${tCount},${h.frozen},${journalClean}\n`;
+        });
+        const blob = new Blob([csv], { type: 'text/csv' });
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url; a.download = "protocol_data.csv"; a.click();
+    }
+
+    function downloadJSON() {
+        const str = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(state));
+        const a = document.createElement('a');
+        a.href = str; a.download = "protocol_backup.json"; a.click();
+    }
+
+    function uploadData(input) {
+        const file = input.files[0];
+        const reader = new FileReader();
+        reader.onload = function(e) {
+            try { state = JSON.parse(e.target.result); save(); location.reload(); }
+            catch(err) { alert("Invalid File"); }
+        };
+        reader.readAsText(file);
+    }
+
+    function save() { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); updateStats(); }
+    function closeModal(id) { document.getElementById(id).classList.remove('active'); }
+    function openTools() { document.getElementById('tools-modal').classList.add('active'); document.getElementById('freeze-count').innerText = state.freezes; }
+    function changeMonth(o) { viewDate.setMonth(viewDate.getMonth()+o); syncPicker(); renderCalendar(); updateStats(); }
+    function jumpToDate(v) { if(v){ const[y,m]=v.split('-'); viewDate=new Date(y,m-1,1); renderCalendar(); updateStats(); } }
+    function syncPicker() { document.getElementById('month-picker').value = `${viewDate.getFullYear()}-${String(viewDate.getMonth()+1).padStart(2,'0')}`; }
+    function editHabits() { 
+        const newH = prompt("Habits (comma separated):", state.habits.join(','));
+        if(newH) { state.habits = newH.split(',').map(s=>s.trim()).filter(Boolean); save(); location.reload(); }
+    }
+    function handleEnter(e) { if(e.key==='Enter') addNewTask(); }
+
+    init();
+
+</script>
+</body>
+</html>
